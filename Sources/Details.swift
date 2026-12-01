@@ -173,6 +173,22 @@ enum DetailsRenderer {
         if !d.project.isEmpty { chip("PROJECT", d.project + (d.branch.isEmpty ? "" : " (\(d.branch))")) }
     }
 
+    /// Small ↻ at the right end of the details: tap it to restart Touchbar Claude.
+    static func drawRestart(_ c: CGContext, in r: CGRect, pressed: Bool) {
+        guard let img = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: "Restart Touchbar Claude")?
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .semibold)) else { return }
+        var rect = CGRect(origin: .zero, size: img.size)
+        guard let cg = img.cgImage(forProposedRect: &rect, context: nil, hints: nil) else { return }
+        let s = img.size
+        let dst = CGRect(x: (r.midX - s.width / 2).rounded(), y: (r.midY - s.height / 2).rounded(), width: s.width, height: s.height)
+        c.saveGState()
+        c.translateBy(x: 0, y: dst.minY + dst.maxY); c.scaleBy(x: 1, y: -1)   // the view is flipped
+        c.clip(to: dst, mask: cg)
+        c.setFillColor(CGColor(gray: 1, alpha: pressed ? 1 : 0.55))
+        c.fill(dst)
+        c.restoreGState()
+    }
+
     private static func width(_ s: String, _ f: NSFont) -> CGFloat {
         NSAttributedString(string: s, attributes: [.font: f]).size().width
     }
