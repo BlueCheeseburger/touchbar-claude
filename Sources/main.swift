@@ -272,9 +272,13 @@ final class MascotView: NSView {
     var onLongPress: (() -> Void)?
     var onRestart: (() -> Void)?
     private var swallowTap = false
-    /// Width of the ↻ restart icon at the right end of the details view (it's also the tap target).
+    /// The ↻ restart icon sits right after the last detail chip; this is its width and tap target.
     static let restartWidth: CGFloat = 30
+    /// The Touch Bar only shows about 640 pt of this view (the ✕ and the Control Strip take the rest),
+    /// so the details and the restart icon stay inside this width.
+    static let detailsVisibleWidth: CGFloat = 600
     private var restartPressed = false
+    private var restartRect = CGRect.zero
     /// Full bar only: show model / context / usage instead of the status text.
     var detailsUntil: Double = 0
     var showingDetails: Bool { !compact && CACurrentMediaTime() < detailsUntil }
@@ -301,7 +305,7 @@ final class MascotView: NSView {
 
     @objc private func tapped(_ g: NSClickGestureRecognizer) {
         if swallowTap { swallowTap = false; return }   // the finger-up that ended a long press
-        if showingDetails, g.location(in: self).x >= bounds.maxX - Self.restartWidth - 8 {
+        if showingDetails, restartRect.insetBy(dx: -8, dy: -4).contains(g.location(in: self)) {
             restartPressed = true                      // light the icon up for a moment, then restart
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.onRestart?() }
             return
@@ -321,12 +325,19 @@ final class MascotView: NSView {
         if showingDetails {
             Renderer.draw(c, bounds: NSRect(x: 0, y: 0, width: 46, height: bounds.height), scene: model.scene(), compact: true)
             let (d, l) = model.detailInfo()
-            var chips = bounds; chips.size.width -= Self.restartWidth
-            DetailsRenderer.draw(c, bounds: chips, details: d, limits: l)
-            DetailsRenderer.drawRestart(c, in: CGRect(x: bounds.maxX - Self.restartWidth, y: bounds.minY,
-                                                     width: Self.restartWidth, height: bounds.height), pressed: restartPressed)
+            var chips = bounds; chips.size.width = min(bounds.width, Self.detailsVisibleWidth) - Self.restartWidth - 8
+            let end = DetailsRenderer.draw(c, bounds: chips, details: d, limits: l)
+            restartRect = CGRect(x: end + 8, y: bounds.minY, width: Self.restartWidth, height: bounds.height)
+            DetailsRenderer.drawRestart(c, in: restartRect, pressed: restartPressed)
+        } else if compact {
+            // Control Strip slot: macOS draws nothing behind a custom view (only behind its own
+            // buttons), so paint the same gray as the buttons beside it and centre the mascot.
+            c.setFillColor(CGColor(srgbRed: 0x36 / 255.0, green: 0x36 / 255.0, blue: 0x36 / 255.0, alpha: 1))
+            c.fill(bounds)
+            Renderer.draw(c, bounds: CGRect(x: bounds.midX - 23, y: bounds.minY, width: 46, height: bounds.height),
+                          scene: model.scene(), compact: true)
         } else {
-            Renderer.draw(c, bounds: bounds, scene: model.scene(), compact: compact)
+            Renderer.draw(c, bounds: bounds, scene: model.scene(), compact: false)
         }
     }
 }

@@ -126,12 +126,14 @@ enum DetailsRenderer {
     private static let labelFont = NSFont.systemFont(ofSize: 9, weight: .semibold)
     private static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium)
 
-    static func draw(_ c: CGContext, bounds: CGRect, details d: SessionDetails?, limits l: Limits?) {
+    /// Returns where the last chip ends, so the restart icon can sit right after it.
+    @discardableResult
+    static func draw(_ c: CGContext, bounds: CGRect, details d: SessionDetails?, limits l: Limits?) -> CGFloat {
         var x = bounds.minX + 54
         guard let d, d != SessionDetails() else {
-            text("No details for this session yet", NSFont.systemFont(ofSize: 12), .init(white: 1, alpha: 0.6),
-                 at: NSPoint(x: x, y: bounds.midY - 8))
-            return
+            let msg = "No details for this session yet", font = NSFont.systemFont(ofSize: 12)
+            text(msg, font, .init(white: 1, alpha: 0.6), at: NSPoint(x: x, y: bounds.midY - 8))
+            return x + width(msg, font)
         }
         var first = true
         func chip(_ label: String, _ value: String, gauge pct: Double? = nil, gaugeWidth: CGFloat = 32,
@@ -171,6 +173,7 @@ enum DetailsRenderer {
         if let used = l?.fiveHour, let reset = l?.fiveReset { limit("5 HOURS", used, reset, joined: false) }
         if let used = l?.week, let reset = l?.weekReset { limit("WEEK", used, reset, joined: l?.fiveHour != nil) }
         if !d.project.isEmpty { chip("PROJECT", d.project + (d.branch.isEmpty ? "" : " (\(d.branch))")) }
+        return x
     }
 
     /// Small ↻ at the right end of the details: tap it to restart Touchbar Claude.
