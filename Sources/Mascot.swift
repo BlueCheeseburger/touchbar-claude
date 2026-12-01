@@ -48,8 +48,8 @@ private enum G {
     static let legX: [CGFloat] = [11, 32, 64, 85]
     static let legW: CGFloat = 11, hip: CGFloat = 60, ground: CGFloat = 86
     static let bodyPivot = CGPoint(x: 53.5, y: 60)
-    // vertical units visible in the bar: -21 ... 89
-    static let viewTop: CGFloat = -21, viewUnits: CGFloat = 110
+    // vertical units visible in the bar: -24 ... 89 (room for the Santa hat)
+    static let viewTop: CGFloat = -24, viewUnits: CGFloat = 113
 }
 
 private func rgb(_ v: UInt32) -> CGColor {
@@ -70,6 +70,8 @@ private enum C {
     static let ink = rgb(0x1E1E1E)
     static let flagDark = rgb(0x4A4A4A)   // visible on the black Touch Bar
     static let paper = rgb(0xF4F1EA)
+    static let hatRed = rgb(0xC8302C)
+    static let hatRedDark = rgb(0x9E2320)
     static let confetti: [CGColor] = [0xD97757, 0xF2C14E, 0x6FB7E8, 0x8BD17C, 0xE86FA8, 0xF4F1EA].map(rgb)
 }
 
@@ -481,6 +483,7 @@ enum Renderer {
         }
         c.fill(G.body)
         drawEyes(c, p)
+        drawSantaHat(c)
         bodyProp?(c)
         if let prop {
             c.saveGState(); applyArm(c, p.rArm, pivot: G.rPivot); prop(c); c.restoreGState()
@@ -511,6 +514,34 @@ enum Renderer {
                 c.fill(CGRect(x: cx - 12, y: hy + 6, width: 6, height: 6))
                 c.fill(CGRect(x: cx + 6, y: hy + 6, width: 6, height: 6))
             }
+        }
+    }
+
+    // MARK: Santa hat (body space: the top of the body is y = 0, x 11...96)
+
+    /// Pixel Santa hat. The floppy end hangs to the left, clear of the hammer, the flag and the
+    /// "?" (all on the right). Tallest point is y = -19, inside the bar's view (-24).
+    private static let hatRed: [CGRect] = [
+        CGRect(x: 17, y: -12, width: 72, height: 5),
+        CGRect(x: 23, y: -16, width: 58, height: 4),
+        CGRect(x: 25, y: -19, width: 44, height: 3),
+        CGRect(x: 15, y: -18, width: 12, height: 7),    // flopping over...
+        CGRect(x: 5, y: -15, width: 10, height: 7),     // ...and down the side
+    ]
+    private static let hatRedDark: [CGRect] = [CGRect(x: 25, y: -16, width: 4, height: 6)]   // the fold
+    private static let hatFur: [CGRect] = [
+        CGRect(x: 8, y: -7, width: 91, height: 9),       // brim, over the top of the body
+        CGRect(x: -4, y: -13, width: 11, height: 11),    // pompom
+    ]
+    private static let hatFurShade: [CGRect] = [
+        CGRect(x: 8, y: 0, width: 91, height: 2),
+        CGRect(x: -4, y: -4, width: 11, height: 2),
+    ]
+
+    private static func drawSantaHat(_ c: CGContext) {
+        for (rects, color) in [(hatRed, C.hatRed), (hatRedDark, C.hatRedDark), (hatFur, C.paper), (hatFurShade, C.pole)] {
+            c.setFillColor(color)
+            c.beginPath(); c.addRects(rects); c.fillPath()
         }
     }
 
@@ -617,6 +648,7 @@ enum Renderer {
                                 width: abs(b - a) * P, height: (y1 - y0) * P))
         }
         var eyes: [(CGFloat, CGFloat)] = []
+        var handStart: Int?, handEnd = 0
         if f == 0 {
             // Squat: low body, both hands straight out as full squares, stubby legs.
             for lx in [0, 2, 5, 7] as [CGFloat] { cell(lx, 0, lx + 1, 1.5) }
@@ -636,6 +668,7 @@ enum Renderer {
             cell(2, 2.33 + drop, 4, 9.0 + drop)
             cell(4, 2.8 + drop, 8, 9.5 + drop)
             // Raised hand: a tall block on the top corner; angled further out when reaching high.
+            handStart = rects.count
             if reachHigh {
                 cell(7.5, 8.2, 8, 9.6)
                 cell(7.9, 8.25, 9.5, 10.45)
@@ -644,12 +677,34 @@ enum Renderer {
             } else {
                 cell(7.75, 7.5, 9.75, 10.4)
             }
+            handEnd = rects.count
             // Other hand sticks straight out (lower on the high reach).
             if reachHigh { cell(-2, 2.9, 0, 4.9) } else { cell(-2, 4.25, 0, 6.3) }
             eyes = [(0.9, 6.45 + drop), (6.0, 7.5 + drop)]
         }
         c.setFillColor(C.clay)
         c.beginPath(); c.addRects(rects); c.fillPath()
+
+        // Santa hat, laid along the top of the body (flat on the squat, tilted on the reach).
+        // It mirrors with the sprite, so the floppy end always hangs away from the raised hand.
+        let lowSide = G.ground - (f == 0 ? 6.75 : 8.5 + (f == 2 ? -0.25 : 0)) * P
+        let highSide = G.ground - (f == 0 ? 6.75 : 9.5 + (f == 2 ? -0.25 : 0)) * P
+        let yL = mirrored ? highSide : lowSide, yR = mirrored ? lowSide : highSide
+        let span = 8 * P, len = hypot(span, yR - yL)
+        c.saveGState()
+        c.translateBy(x: G.body.minX, y: yL)
+        c.rotate(by: atan2(yR - yL, span))
+        if mirrored { c.translateBy(x: len, y: 0); c.scaleBy(x: -len / G.body.width, y: 1) }
+        else { c.scaleBy(x: len / G.body.width, y: 1) }
+        c.translateBy(x: -G.body.minX, y: 3)    // sit a little lower so the stepped body top never peeks out
+        drawSantaHat(c)
+        c.restoreGState()
+        // The raised hand goes back on top, so the brim tucks behind it.
+        if let h = handStart, handEnd > h {
+            c.setFillColor(C.clay)
+            c.beginPath(); c.addRects(Array(rects[h..<handEnd])); c.fillPath()
+        }
+
         rects.removeAll()
         for (ex, ey) in eyes { cell(ex, ey, ex + 1, ey + 1) }
         c.setFillColor(C.eye)
