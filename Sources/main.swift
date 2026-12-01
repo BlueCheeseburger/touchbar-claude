@@ -470,6 +470,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Touchbar Claude", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         statusItem.menu = menu
+        statusItem.isVisible = false   // hidden: Touch Bar only
     }
 
     func menuWillOpen(_ menu: NSMenu) {
