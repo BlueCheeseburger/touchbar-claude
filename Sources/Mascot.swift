@@ -48,8 +48,8 @@ private enum G {
     static let legX: [CGFloat] = [11, 32, 64, 85]
     static let legW: CGFloat = 11, hip: CGFloat = 60, ground: CGFloat = 86
     static let bodyPivot = CGPoint(x: 53.5, y: 60)
-    // vertical units visible in the bar: -24 ... 89 (room for the Santa hat)
-    static let viewTop: CGFloat = -24, viewUnits: CGFloat = 113
+    // vertical units visible in the bar: -36 ... 89 (room for the Santa hat)
+    static let viewTop: CGFloat = -36, viewUnits: CGFloat = 125
 }
 
 private func rgb(_ v: UInt32) -> CGColor {
@@ -520,22 +520,24 @@ enum Renderer {
     // MARK: Santa hat (body space: the top of the body is y = 0, x 11...96)
 
     /// Pixel Santa hat. The floppy end hangs to the left, clear of the hammer, the flag and the
-    /// "?" (all on the right). Tallest point is y = -19, inside the bar's view (-24).
+    /// "?" (all on the right). Tallest point is y = -30, inside the bar's view (-36).
     private static let hatRed: [CGRect] = [
-        CGRect(x: 17, y: -12, width: 72, height: 5),
-        CGRect(x: 23, y: -16, width: 58, height: 4),
-        CGRect(x: 25, y: -19, width: 44, height: 3),
-        CGRect(x: 15, y: -18, width: 12, height: 7),    // flopping over...
-        CGRect(x: 5, y: -15, width: 10, height: 7),     // ...and down the side
+        CGRect(x: 17, y: -14, width: 72, height: 6),
+        CGRect(x: 22, y: -19, width: 62, height: 5),
+        CGRect(x: 27, y: -24, width: 50, height: 5),
+        CGRect(x: 33, y: -28, width: 36, height: 4),
+        CGRect(x: 21, y: -30, width: 16, height: 6),    // flopping over...
+        CGRect(x: 11, y: -28, width: 12, height: 7),
+        CGRect(x: 4, y: -24, width: 9, height: 8),      // ...and down the side
     ]
-    private static let hatRedDark: [CGRect] = [CGRect(x: 25, y: -16, width: 4, height: 6)]   // the fold
+    private static let hatRedDark: [CGRect] = [CGRect(x: 33, y: -24, width: 4, height: 6)]   // the fold
     private static let hatFur: [CGRect] = [
-        CGRect(x: 8, y: -7, width: 91, height: 9),       // brim, over the top of the body
-        CGRect(x: -4, y: -13, width: 11, height: 11),    // pompom
+        CGRect(x: 8, y: -8, width: 91, height: 10),      // brim, over the top of the body
+        CGRect(x: -5, y: -19, width: 12, height: 12),    // pompom
     ]
     private static let hatFurShade: [CGRect] = [
         CGRect(x: 8, y: 0, width: 91, height: 2),
-        CGRect(x: -4, y: -4, width: 11, height: 2),
+        CGRect(x: -5, y: -9, width: 12, height: 2),
     ]
 
     private static func drawSantaHat(_ c: CGContext) {

@@ -120,7 +120,8 @@ Thanks to [@TheIrrelevant](https://github.com/TheIrrelevant) for the tip!
 You only need to install once. After that:
 
 - **Start it** (for example after restarting your Mac): `open "build/Touchbar Claude.app"`
-- **After changing the code:** `./build.sh`, then `pkill -x TouchbarClaude; open "build/Touchbar Claude.app"`
+- **Restart it:** press and hold the Touch Bar, then tap the small ↻ at the right end
+- **After changing the code:** `./build.sh`, then restart it (↻ above)
 - **Stop it:** `pkill -x TouchbarClaude`
 - **Menu bar icon:** hidden, so Touchbar Claude lives only on the Touch Bar. To bring it back (for Preview animation and the other options), delete the `statusItem.isVisible = false` line in `Sources/main.swift` and run `./build.sh`
 

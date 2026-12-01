@@ -270,7 +270,11 @@ final class MascotView: NSView {
     let compact: Bool
     var onTap: (() -> Void)?
     var onLongPress: (() -> Void)?
+    var onRestart: (() -> Void)?
     private var swallowTap = false
+    /// Width of the ↻ restart icon at the right end of the details view (it's also the tap target).
+    static let restartWidth: CGFloat = 30
+    private var restartPressed = false
     /// Full bar only: show model / context / usage instead of the status text.
     var detailsUntil: Double = 0
     var showingDetails: Bool { !compact && CACurrentMediaTime() < detailsUntil }
@@ -281,7 +285,7 @@ final class MascotView: NSView {
         self.compact = compact
         super.init(frame: NSRect(x: 0, y: 0, width: compact ? 46 : MascotView.fullWidth, height: 30))
         wantsLayer = true
-        let tap = NSClickGestureRecognizer(target: self, action: #selector(tapped))
+        let tap = NSClickGestureRecognizer(target: self, action: #selector(tapped(_:)))
         tap.allowedTouchTypes = .direct
         addGestureRecognizer(tap)
         let hold = NSPressGestureRecognizer(target: self, action: #selector(held(_:)))
@@ -295,8 +299,13 @@ final class MascotView: NSView {
     override var isFlipped: Bool { true }
     override var intrinsicContentSize: NSSize { NSSize(width: compact ? 46 : Self.fullWidth, height: 30) }
 
-    @objc private func tapped() {
+    @objc private func tapped(_ g: NSClickGestureRecognizer) {
         if swallowTap { swallowTap = false; return }   // the finger-up that ended a long press
+        if showingDetails, g.location(in: self).x >= bounds.maxX - Self.restartWidth - 8 {
+            restartPressed = true                      // light the icon up for a moment, then restart
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.onRestart?() }
+            return
+        }
         onTap?()
     }
 
@@ -312,7 +321,10 @@ final class MascotView: NSView {
         if showingDetails {
             Renderer.draw(c, bounds: NSRect(x: 0, y: 0, width: 46, height: bounds.height), scene: model.scene(), compact: true)
             let (d, l) = model.detailInfo()
-            DetailsRenderer.draw(c, bounds: bounds, details: d, limits: l)
+            var chips = bounds; chips.size.width -= Self.restartWidth
+            DetailsRenderer.draw(c, bounds: chips, details: d, limits: l)
+            DetailsRenderer.drawRestart(c, in: CGRect(x: bounds.maxX - Self.restartWidth, y: bounds.minY,
+                                                     width: Self.restartWidth, height: bounds.height), pressed: restartPressed)
         } else {
             Renderer.draw(c, bounds: bounds, scene: model.scene(), compact: compact)
         }
@@ -392,6 +404,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         }
         fullView.onTap = { [weak self] in self?.model.activateFocusApp() }
         fullView.onLongPress = { [weak self] in self?.fullView.toggleDetails() }
+        fullView.onRestart = { [weak self] in self?.restart() }
 
         bar = NSTouchBar()
         bar.delegate = self
@@ -421,6 +434,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         checkScreenshot()
         fullView.needsDisplay = true
         trayView.needsDisplay = true
+    }
+
+    /// Opens a fresh copy of the app (it waits for this one to quit, see below), then quits.
+    @objc func restart() {
+        let cfg = NSWorkspace.OpenConfiguration()
+        cfg.createsNewApplicationInstance = true
+        cfg.activates = false
+        cfg.arguments = ["--wait-for-pid", String(getpid())]
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: cfg) { _, error in
+            DispatchQueue.main.async { if error == nil { NSApp.terminate(nil) } }
+        }
     }
 
     @objc func showBar() { PrivateTouchBar.present(bar, trayId: trayId) }
@@ -499,7 +523,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
     }
 }
 
-// `TouchbarClaude --version` style CLI flags are not needed; just run the app.
+// Restarting: the new copy waits (up to 5 s) for the old one to quit, so they never share the Touch Bar.
+if let i = CommandLine.arguments.firstIndex(of: "--wait-for-pid"), i + 1 < CommandLine.arguments.count,
+   let old = pid_t(CommandLine.arguments[i + 1]) {
+    for _ in 0..<50 where kill(old, 0) == 0 { usleep(100_000) }
+}
+
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
