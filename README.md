@@ -33,6 +33,32 @@ A little Claude guy on your MacBook Touch Bar that shows what Claude Code is doi
 <img width="1085" height="30" alt="Touch Bar Shot 2026-11-20 at 5 12 19 PM" src="https://github.com/user-attachments/assets/7c75d239-2dea-45ea-bd3e-bbdf167442d4" />
 
 <br>
+
+#### Napping
+
+No keyboard or mouse for 5 minutes while Claude is idle, and it curls up for a nap. When you're back it wakes up, and if a session finished while you were away it waves with a ✓.
+
+<img width="660" height="30" alt="Napping, then waking up and waving" src="design/mockups/sleep-touchbar.gif" />
+
+<br>
+
+#### Running hot
+
+When macOS says your Mac is running warm or hotter, it hammers a couple of times, puts the hammer down and fans itself.
+
+<img width="660" height="30" alt="Hammering, then fanning itself" src="design/mockups/hot-touchbar.gif" />
+
+<br>
+
+#### Compacting
+
+When Claude compacts a long conversation, it smacks a messy stack of papers flat and shows how much smaller it got.
+
+<img width="660" height="30" alt="Squashing a stack of papers" src="design/mockups/compact-touchbar.gif" />
+
+These three work the same in the Claude desktop app and in Terminal, and none of them asks for any permission: macOS only tells Touchbar Claude how long ago you last pressed a key (never which key) and how warm the Mac is.
+
+<br>
 <br>
 
 ## Tap and hold (｡- .•)
@@ -123,6 +149,8 @@ You only need to install once. After that:
 - **Restart it:** press and hold the Touch Bar, then tap the small ↻ at the right end
 - **After changing the code:** `./build.sh`, then restart it (↻ above)
 - **Stop it:** `pkill -x TouchbarClaude`
+- **Nap sooner or later:** `defaults write com.touchbarclaude.app awayMinutes -float 10` (default 5), then restart it
+- **See the hot animation without a hot Mac:** `defaults write com.touchbarclaude.app forceHot -bool true` (undo with `defaults delete com.touchbarclaude.app forceHot`)
 - **Menu bar icon:** hidden, so Touchbar Claude lives only on the Touch Bar. To bring it back (for Preview animation and the other options), delete the `statusItem.isVisible = false` line in `Sources/main.swift` and run `./build.sh`
 
 <br>

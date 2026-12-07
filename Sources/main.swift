@@ -56,11 +56,27 @@ final class StatusModel {
     private var preview: (mood: Mood, until: Double)?
     var onMoodChange: ((Mood) -> Void)?
 
+    // Away: no keyboard or mouse for a while and the mascot naps (only when Claude is idle).
+    // When you're back it wakes up, and waves if a session finished while you were gone.
+    static var awayAfter: Double { (UserDefaults.standard.object(forKey: "awayMinutes") as? Double ?? 5) * 60 }
+    private var awaySince: Double?                          // wall clock: when you went quiet
+    private var lastTouch = 0.0                             // Touch Bar taps count as being here
+    private var welcome: (until: Double, finished: [Session])?
+    /// The Mac reports it's running warm or hotter (ProcessInfo thermal state "fair" and up).
+    private(set) var hot = false
+    private var compaction: (until: Double, sid: String, pre: Int?, post: Int?)?
+    private var celebrated = Set<String>()
+    private var lastCompactCheck = 0.0
+
     func tick() {
         let now = CACurrentMediaTime()
         guard now - lastPoll >= 0.4 else { return }
         lastPoll = now
         sessions = Self.readSessions()
+        updatePresence()
+        checkCompactions(now)
+        hot = UserDefaults.standard.bool(forKey: "forceHot")
+            || ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.fair.rawValue
         var m = computeMood()
         if let p = preview {
             if now < p.until { m = p.mood } else { preview = nil }
@@ -109,10 +125,54 @@ final class StatusModel {
     }
 
     private func computeMood() -> Mood {
+        let now = CACurrentMediaTime()
         if !waiting.isEmpty { return .waiting }
+        if let c = compaction { if now < c.until { return .compacting }; compaction = nil }
+        if let w = welcome { if now < w.until { return .welcome }; welcome = nil }
         if !working.isEmpty { return .working }
         if !done.isEmpty { return .done }
-        return .idle
+        return awaySince != nil ? .sleeping : .idle
+    }
+
+    /// The Touch Bar was touched: that counts as being here.
+    func noteTouch() { lastTouch = Date().timeIntervalSince1970 }
+
+    /// Seconds since the last key press, click, scroll or mouse move anywhere. macOS gives only the
+    /// time, never which key, and it needs no permission.
+    static func secondsSinceInput() -> Double {
+        let kinds: [CGEventType] = [.keyDown, .flagsChanged, .mouseMoved, .leftMouseDown, .rightMouseDown,
+                                    .otherMouseDown, .leftMouseDragged, .scrollWheel]
+        return kinds.map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }.min() ?? 0
+    }
+
+    private func updatePresence() {
+        let wall = Date().timeIntervalSince1970
+        let quiet = min(Self.secondsSinceInput(), wall - lastTouch)
+        if quiet >= Self.awayAfter {
+            if awaySince == nil { awaySince = wall - quiet }
+        } else if let since = awaySince {
+            awaySince = nil
+            guard mood == .sleeping else { return }               // only a napping mascot needs waking
+            let finished = sessions.filter { $0.state == "done" && $0.since >= since }
+            welcome = (CACurrentMediaTime() + (finished.isEmpty ? welcomeShort : welcomeLong), finished)
+        }
+    }
+
+    /// Looks for a fresh "compact_boundary" in recently active sessions' transcripts (once a second).
+    /// Claude writes it right after compacting, in the desktop app and in Terminal alike.
+    private func checkCompactions(_ now: Double) {
+        guard now - lastCompactCheck >= 1 else { return }
+        lastCompactCheck = now
+        let wall = Date()
+        for s in sessions where wall.timeIntervalSince1970 - s.updated < 3600 {
+            let meta = Self.dir.deletingLastPathComponent().appendingPathComponent("meta/\(s.id)")
+            guard let path = (try? String(contentsOf: meta, encoding: .utf8))?.components(separatedBy: "\n").first,
+                  !path.isEmpty, let lc = reader.details(transcript: path)?.lastCompact else { continue }
+            let key = "\(s.id)@\(lc.at.timeIntervalSince1970)"
+            guard !celebrated.contains(key) else { continue }
+            celebrated.insert(key)
+            if wall.timeIntervalSince(lc.at) < 60 { compaction = (now + compactLength, s.id, lc.pre, lc.post) }
+        }
     }
 
     // MARK: Details (shown when you tap the mascot)
@@ -127,7 +187,8 @@ final class StatusModel {
         case .waiting: group = waiting
         case .working: group = working
         case .done: group = done
-        case .idle: group = sessions
+        case .compacting: group = sessions.filter { $0.id == compaction?.sid }
+        case .idle, .sleeping, .welcome: group = sessions
         }
         return (group.isEmpty ? sessions : group).max { $0.updated < $1.updated }
     }
@@ -218,6 +279,9 @@ final class StatusModel {
             // A new spinner verb every few seconds, starting somewhere different each prompt.
             let seed = Int(working.first?.workStart ?? 0) % SpinnerVerbs.all.count
             let verb = SpinnerVerbs.all[(seed + Int(t / 3.2) * 11) % SpinnerVerbs.all.count]  // 11 is coprime with the count, so every verb comes up
+            if hot && !isPreview {
+                return Scene(mood: .working, t: t, title: "Phew, it's hot", subtitle: "Your Mac is running warm · " + sub, hot: true)
+            }
             return Scene(mood: .working, t: t, title: verb + dots, subtitle: sub)
         case .done:
             var sub = "All finished"
@@ -225,7 +289,31 @@ final class StatusModel {
                 sub = "Finished in \(Self.duration(s.since - s.workStart))"
             }
             return Scene(mood: .done, t: t, title: "Done!", subtitle: sub)
+        case .sleeping:
+            let away = isPreview ? 720 : awaySince.map { now - $0 } ?? 0
+            return Scene(mood: .sleeping, t: t, title: "Napping", subtitle: "Away for \(Self.minutes(away)) · wake me if you need me")
+        case .welcome:
+            let f = welcome?.finished ?? []
+            var sub = "Ready when you are"
+            if isPreview { sub = "Finished while you were away · 3m ago" }
+            else if f.count > 1 { sub = "\(f.count) sessions finished while you were away" }
+            else if let s = f.first { sub = "Finished while you were away · \(Self.minutes(now - s.since)) ago" }
+            return Scene(mood: .welcome, t: t, title: "Welcome back!", subtitle: sub, wave: isPreview || !f.isEmpty)
+        case .compacting:
+            let c = compaction
+            if t < 2.6 {
+                return Scene(mood: .compacting, t: t, title: "Compacting...",
+                             subtitle: c?.pre.map { "The conversation hit \(compactTokens($0)) tokens" } ?? "Making room in the conversation")
+            }
+            var sub = "Made room in the conversation"
+            if let pre = c?.pre, let post = c?.post { sub = "\(compactTokens(pre)) → \(compactTokens(post)) tokens" }
+            return Scene(mood: .compacting, t: t, title: "Compacted!", subtitle: sub)
         }
+    }
+
+    static func minutes(_ s: Double) -> String {
+        let m = max(1, Int(max(0, s) / 60))
+        return m < 60 ? "\(m)m" : "\(m / 60)h \(m % 60)m"
     }
 
     static func label(for tool: String) -> String {
@@ -408,13 +496,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         trayView = MascotView(model: model, compact: true)
         trayView.widthAnchor.constraint(equalToConstant: 46).isActive = true
         // Tap: jump to the app running Claude. Long-press: model / context / usage details.
-        trayView.onTap = { [weak self] in self?.showBar() }
+        trayView.onTap = { [weak self] in self?.model.noteTouch(); self?.showBar() }
         trayView.onLongPress = { [weak self] in
+            self?.model.noteTouch()
             self?.showBar()
             self?.fullView.detailsUntil = CACurrentMediaTime() + 15
         }
-        fullView.onTap = { [weak self] in self?.model.activateFocusApp() }
-        fullView.onLongPress = { [weak self] in self?.fullView.toggleDetails() }
+        fullView.onTap = { [weak self] in self?.model.noteTouch(); self?.model.activateFocusApp() }
+        fullView.onLongPress = { [weak self] in self?.model.noteTouch(); self?.fullView.toggleDetails() }
         fullView.onRestart = { [weak self] in self?.restart() }
 
         bar = NSTouchBar()
@@ -431,7 +520,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
 
         model.onMoodChange = { [weak self] m in
             guard let self, !self.steppedAside else { return }
-            if self.keepShowing || (self.autoShow && m != .idle) { self.showBar() }
+            if self.keepShowing || (self.autoShow && m != .idle && m != .sleeping) { self.showBar() }
         }
         model.tick()
         showBar()
@@ -495,7 +584,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTouchBarDelegate, NS
         auto.state = autoShow ? .on : .off
         menu.addItem(.separator())
         let previewMenu = NSMenu()
-        for (title, m) in [("Idle", Mood.idle), ("Building", .working), ("Needs you", .waiting), ("Done + flag", .done)] {
+        for (title, m) in [("Idle", Mood.idle), ("Building", .working), ("Needs you", .waiting), ("Done + flag", .done),
+                           ("Napping", .sleeping), ("Welcome back", .welcome), ("Compacting", .compacting)] {
             let it = previewMenu.addItem(withTitle: title, action: #selector(preview(_:)), keyEquivalent: "")
             it.target = self
             it.representedObject = m.rawValue
